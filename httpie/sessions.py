@@ -19,6 +19,7 @@ from .cli.dicts import HTTPHeadersDict
 from .config import BaseConfigDict, DEFAULT_CONFIG_DIR
 from .utils import url_as_host
 from .plugins.registry import plugin_manager
+from .plugins.auth import get_auth_from_raw
 
 from .legacy import (
     v3_1_0_session_cookie_format as legacy_cookies,
@@ -288,13 +289,7 @@ class Session(BaseConfigDict):
                 'password': auth['password'],
             }
         else:
-            if plugin.auth_parse:
-                from .cli.argtypes import parse_auth
-                parsed = parse_auth(plugin.raw_auth)
-                credentials = {
-                    'username': parsed.key,
-                    'password': parsed.value,
-                }
+            return get_auth_from_raw(plugin, plugin.raw_auth)
 
         return plugin.get_auth(**credentials)
 
