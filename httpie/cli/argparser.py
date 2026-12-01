@@ -12,7 +12,6 @@ from requests.utils import get_netrc_auth
 from .argtypes import (
     AuthCredentials, SSLCredentials, KeyValueArgType,
     PARSED_DEFAULT_FORMAT_OPTIONS,
-    parse_auth,
     parse_format_options,
 )
 from .constants import (
@@ -26,6 +25,7 @@ from .exceptions import ParseError
 from .requestitems import RequestItems
 from ..context import Environment
 from ..plugins.registry import plugin_manager
+from ..plugins.auth import get_auth_from_raw
 from ..utils import ExplicitNullAuth, get_content_type
 
 
@@ -321,33 +321,27 @@ class HTTPieArgumentParser(BaseHTTPieArgumentParser):
 
             plugin.raw_auth = self.args.auth
             self.args.auth_plugin = plugin
-            already_parsed = isinstance(self.args.auth, AuthCredentials)
 
             if self.args.auth is None or not plugin.auth_parse:
                 self.args.auth = plugin.get_auth()
             else:
-                if already_parsed:
-                    # from the URL
-                    credentials = self.args.auth
-                else:
-                    credentials = parse_auth(self.args.auth)
+                def prepare_credentials(credentials):
+                    if (not credentials.has_password()
+                            and plugin.prompt_password):
+                        if self.args.ignore_stdin:
+                            # Non-tty stdin read by now
+                            self.error(
+                                'Unable to prompt for passwords because'
+                                ' --ignore-stdin is set.'
+                            )
+                        credentials.prompt_password(url.netloc)
 
-                if (not credentials.has_password()
-                        and plugin.prompt_password):
-                    if self.args.ignore_stdin:
-                        # Non-tty stdin read by now
-                        self.error(
-                            'Unable to prompt for passwords because'
-                            ' --ignore-stdin is set.'
-                        )
-                    credentials.prompt_password(url.netloc)
+                    if credentials.key and credentials.value:
+                        plugin.raw_auth = credentials.key + ":" + credentials.value
 
-                if (credentials.key and credentials.value):
-                    plugin.raw_auth = credentials.key + ":" + credentials.value
-
-                self.args.auth = plugin.get_auth(
-                    username=credentials.key,
-                    password=credentials.value,
+                self.args.auth = get_auth_from_raw(
+                    plugin, self.args.auth,
+                    prepare_credentials=prepare_credentials,
                 )
         if not self.args.auth and self.args.ignore_netrc:
             # Set a no-op auth to force requests to ignore .netrc
